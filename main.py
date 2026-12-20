@@ -146,7 +146,7 @@ def _regional_energy(u, v, mass, tension, soft_scale, mode, radius):
     return np.sum(accum)
 
 class Ocean:
-    def __init__(self, n=97):
+    def __init__(self, n=97, backend=None):
         self.n = n
         self.u = np.zeros((3,n,n,n), np.float32)
         self.v = np.zeros_like(self.u)
@@ -162,9 +162,32 @@ class Ocean:
         distance = np.minimum(np.minimum(d[:,None,None],d[None,:,None]),d[None,None,:])
         gamma = 3.0*np.clip((self.sponge-distance)/self.sponge,0,1)**3
         self.damping = np.exp(-gamma.astype(np.float32)*DT)
+        self.gpu = None
+        backend = backend or os.environ.get("SPRING_BACKEND", "auto")
+        if backend not in ("cpu", "gpu", "auto"):
+            raise ValueError("SPRING_BACKEND must be cpu, gpu or auto")
+        if backend != "cpu":
+            try:
+                from gpu import Solver
+                self.gpu = Solver(self)
+            except Exception as exc:
+                if backend == "gpu":
+                    raise
+                print(f"GPU unavailable ({exc}), using CPU")
+        self.device = self.gpu.name if self.gpu else f"CPU ({get_num_threads()} threads)"
+        print("Solver:", self.device)
+
     def reset(self):
         self.u.fill(0); self.v.fill(0); self.t=0.; self.absorbed=0.; self.initial_energy=0.
-    def step(self):
+    def step(self, count=1):
+        if self.gpu:
+            self.gpu.advance(self, DT, count)
+            self.t += count * DT
+        else:
+            for _ in range(count):
+                self._cpu_step()
+
+    def _cpu_step(self):
         # Two parallel force evaluations plus one fused parallel damping/drift.
         # Fixed boundary cells remain zero because kernels update interior only.
         _half_kick(self.u, self.v, DT, self.k, self.m, self.soft_scale, self.mode)
@@ -403,14 +426,20 @@ def main():
     def draw():
         o=ocean[0];o.k=tension.val;o.m=mass.val;o.soft_scale=softness.val;o.mode={"Linear":0,"Softening":1,"Hardening":2}[mode.value_selected]
         if running[0]:
-            for _ in range(STEPS_PER_FRAME):
+            remaining = STEPS_PER_FRAME
+            while remaining:
                 while pending and pending[0][0]<=o.t+1e-9:
                     event=pending.pop(0)
                     _,xyz,axis,amount,kind=event[:5]
                     extra=event[5] if len(event)==6 else 0.0
                     if kind=='rotor':o.rotor(xyz,amount,axis,extra)
                     else:o.kick(xyz,axis,amount)
-                o.step()
+                # Stop before the next scheduled impulse.
+                count = remaining
+                if pending:
+                    count = min(count, max(1, int(np.ceil((pending[0][0]-o.t-1e-9)/DT))))
+                o.step(count)
+                remaining -= count
             if not pending and base_energy[0] is None:
                 base_energy[0]=sum(o.energy())+o.absorbed
         chosen=component.value_selected
@@ -441,7 +470,7 @@ def main():
         conserved=total+o.absorbed
         ratio='—' if not base_energy[0] else f'{100*conserved/base_energy[0]:.2f}%'
         retention=100*region/total if total>1e-12 else 0.0
-        status.set_text(f'{mode.value_selected}  core sphere={retention:.1f}%  L={o.soft_scale:.2f}  N={o.n}  threads={get_num_threads()}  t={o.t:.2f}  E={total:.3g}  absorbed={o.absorbed:.3g}  E+absorbed={conserved:.3g}  check={ratio}  core KE={coreke:.3g}  queued={len(pending)}')
+        status.set_text(f'{mode.value_selected}  core sphere={retention:.1f}%  L={o.soft_scale:.2f}  N={o.n}  {o.device}  t={o.t:.2f}  E={total:.3g}  absorbed={o.absorbed:.3g}  E+absorbed={conserved:.3g}  check={ratio}  core KE={coreke:.3g}  queued={len(pending)}')
         wave_info.set_text(f'Max bond strain={max_strain:.4g}  |  tangent stiffness at max strain={relative_k*100:.1f}% of K  |  local small-signal speed ratio={np.sqrt(relative_k):.3f}  (relative to unstrained lattice)')
         fig.canvas.draw_idle()
     # Any parameter change changes the Hamiltonian; reset automatically so

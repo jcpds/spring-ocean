@@ -6,11 +6,12 @@ This version retains the 16 presets (including perpendicular, parallel, three-ax
 
 ```bash
 python -m pip install -r requirements.txt
-export NUMBA_NUM_THREADS=12
-python spring_ocean.py
+python main.py
 ```
 
-Try 20 threads if it runs better on your PC. The first run compiles Numba kernels and may take longer.
+The solver automatically prefers the GTX 1080 via OpenCL. The console and status bar show the selected device. If GPU setup fails, the program prints the reason and uses the CPU. The NVIDIA driver must provide OpenCL. No CUDA toolkit is needed.
+
+Use `SPRING_BACKEND=gpu python main.py` in Git Bash to require GPU execution or `SPRING_BACKEND=cpu python main.py` for the Numba solver. In PowerShell set `$env:SPRING_BACKEND="gpu"` before launching. Force, damping and drift run on the GPU in batches between impulses. Plotting, impulses and diagnostic reductions use the CPU. Initial compilation can take a few seconds.
 
 ## Modes and mathematics
 
