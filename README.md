@@ -1,4 +1,8 @@
-# Spring Ocean — three stiffness modes and 3D rotor experiments
+# 3D Wave Simulations
+
+[Portfolio](https://jcpds.github.io/) · [Watch demo on YouTube](https://youtu.be/_oiNWlUQdh8)
+
+Compare wave propagation in a 3D spring lattice under linear, softening and hardening stiffness models. [Explore the simulation code](main.py).
 
 This version retains the 16 presets (including perpendicular, parallel, three-axis and spherical rotor experiments) and the multicore solver. It adds **Linear**, **Softening**, and **Hardening** radio buttons, a clearer 3440×1440-friendly bottom control strip, and quantitative bond-strain / tangent-stiffness / small-signal-speed diagnostics.
 
